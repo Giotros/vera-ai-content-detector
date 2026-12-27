@@ -1,4 +1,4 @@
-PyQt5>=5.15
+PyQt5>=5.15.12
 Flask>=3.0
 Pillow>=10.0
 numpy>=1.24
