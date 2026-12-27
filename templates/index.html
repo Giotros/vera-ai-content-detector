@@ -1,0 +1,566 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VERA - AI Content Detector</title>
+<style>
+  :root {
+    --bg: #0a0a0f;
+    --surface: #12121a;
+    --surface2: #1a1a28;
+    --border: #2a2a3a;
+    --text: #e8e8f0;
+    --text-dim: #8888a0;
+    --accent: #6c5ce7;
+    --accent-glow: rgba(108, 92, 231, 0.3);
+    --green: #00d2a0;
+    --yellow: #ffd93d;
+    --red: #ff6b6b;
+    --orange: #ffa94d;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background:
+      radial-gradient(ellipse at 20% 50%, rgba(108, 92, 231, 0.08) 0%, transparent 50%),
+      radial-gradient(ellipse at 80% 20%, rgba(0, 210, 160, 0.05) 0%, transparent 50%),
+      radial-gradient(ellipse at 50% 80%, rgba(255, 107, 107, 0.04) 0%, transparent 50%);
+    z-index: -1;
+  }
+
+  .container {
+    max-width: 800px;
+    margin: 0 auto;
+    padding: 40px 24px;
+  }
+
+  .header {
+    text-align: center;
+    margin-bottom: 48px;
+  }
+
+  .logo {
+    font-size: 14px;
+    letter-spacing: 6px;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 8px;
+    font-weight: 600;
+  }
+
+  .header h1 {
+    font-size: 32px;
+    font-weight: 700;
+    color: var(--text);
+    margin-bottom: 8px;
+  }
+
+  .header p {
+    color: var(--text-dim);
+    font-size: 15px;
+  }
+
+  .privacy-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 12px;
+    padding: 6px 14px;
+    background: rgba(0, 210, 160, 0.1);
+    border: 1px solid rgba(0, 210, 160, 0.2);
+    border-radius: 20px;
+    font-size: 12px;
+    color: var(--green);
+  }
+
+  .dropzone {
+    border: 2px dashed var(--border);
+    border-radius: 16px;
+    padding: 60px 40px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.3s ease;
+    background: var(--surface);
+    position: relative;
+    overflow: hidden;
+  }
+
+  .dropzone:hover, .dropzone.dragover {
+    border-color: var(--accent);
+    background: rgba(108, 92, 231, 0.05);
+    box-shadow: 0 0 40px var(--accent-glow);
+  }
+
+  .dropzone-icon { font-size: 48px; margin-bottom: 16px; opacity: 0.6; }
+  .dropzone h3 { font-size: 18px; font-weight: 600; margin-bottom: 8px; }
+  .dropzone p { color: var(--text-dim); font-size: 14px; }
+
+  .dropzone input[type="file"] {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+
+  .supported {
+    margin-top: 16px;
+    font-size: 12px;
+    color: var(--text-dim);
+    opacity: 0.6;
+  }
+
+  .loading { display: none; text-align: center; padding: 60px 20px; }
+  .loading.active { display: block; }
+
+  .spinner {
+    width: 48px; height: 48px;
+    border: 3px solid var(--border);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+    margin: 0 auto 20px;
+  }
+
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .loading p { color: var(--text-dim); font-size: 15px; }
+
+  .scan-text {
+    font-family: monospace;
+    font-size: 13px;
+    color: var(--accent);
+    margin-top: 12px;
+    min-height: 20px;
+  }
+
+  .results { display: none; margin-top: 32px; animation: fadeIn 0.5s ease; }
+  .results.active { display: block; }
+
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  .verdict-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 32px;
+    text-align: center;
+    margin-bottom: 24px;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .verdict-card::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 3px;
+  }
+
+  .verdict-card.high::before { background: linear-gradient(90deg, var(--red), var(--orange)); }
+  .verdict-card.medium::before { background: linear-gradient(90deg, var(--orange), var(--yellow)); }
+  .verdict-card.low::before { background: linear-gradient(90deg, var(--green), #00e6b0); }
+  .verdict-card.uncertain::before { background: linear-gradient(90deg, var(--yellow), var(--orange)); }
+  .verdict-card.blocked::before { background: var(--red); }
+
+  .verdict-label { font-size: 24px; font-weight: 700; margin-bottom: 4px; }
+  .verdict-card.high .verdict-label { color: var(--red); }
+  .verdict-card.medium .verdict-label { color: var(--orange); }
+  .verdict-card.low .verdict-label { color: var(--green); }
+  .verdict-card.uncertain .verdict-label { color: var(--yellow); }
+  .verdict-card.blocked .verdict-label { color: var(--red); }
+
+  .verdict-confidence { font-size: 14px; color: var(--text-dim); margin-bottom: 20px; }
+
+  .score-bar-container { margin: 20px auto 0; max-width: 400px; }
+  .score-bar-labels { display: flex; justify-content: space-between; font-size: 11px; color: var(--text-dim); margin-bottom: 6px; }
+  .score-bar { height: 8px; background: var(--surface2); border-radius: 4px; overflow: hidden; }
+
+  .score-bar-fill { height: 100%; border-radius: 4px; transition: width 1s ease; width: 0%; }
+  .score-bar-fill.high { background: linear-gradient(90deg, var(--orange), var(--red)); }
+  .score-bar-fill.medium { background: linear-gradient(90deg, var(--yellow), var(--orange)); }
+  .score-bar-fill.low { background: linear-gradient(90deg, #00b890, var(--green)); }
+  .score-bar-fill.uncertain { background: linear-gradient(90deg, var(--yellow), var(--orange)); }
+
+  .score-value { text-align: center; font-size: 13px; color: var(--text-dim); margin-top: 8px; font-family: monospace; }
+
+  .details-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 24px; }
+  @media (max-width: 600px) { .details-grid { grid-template-columns: 1fr; } }
+
+  .detail-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px;
+  }
+
+  .detail-card h4 { font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: var(--text-dim); margin-bottom: 8px; }
+  .detail-card .value { font-size: 20px; font-weight: 600; }
+  .detail-card .sub { font-size: 12px; color: var(--text-dim); margin-top: 4px; }
+
+  .signal-indicator { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
+  .signal-indicator.green { background: var(--green); box-shadow: 0 0 6px var(--green); }
+  .signal-indicator.yellow { background: var(--yellow); box-shadow: 0 0 6px var(--yellow); }
+  .signal-indicator.red { background: var(--red); box-shadow: 0 0 6px var(--red); }
+
+  .security-section {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    margin-bottom: 24px;
+    overflow: hidden;
+  }
+
+  .security-header {
+    padding: 14px 16px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    cursor: pointer;
+    font-size: 13px;
+    color: var(--text-dim);
+  }
+
+  .security-header:hover { background: var(--surface2); }
+  .security-body { display: none; padding: 0 16px 14px; font-size: 13px; color: var(--text-dim); font-family: monospace; word-break: break-all; }
+  .security-body.open { display: block; }
+  .security-ok { color: var(--green); }
+  .security-warn { color: var(--orange); }
+
+  .file-info {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 16px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    margin-bottom: 24px;
+    font-size: 14px;
+  }
+
+  .file-info .icon { font-size: 24px; }
+  .file-info .name { font-weight: 600; flex: 1; }
+  .file-info .meta { color: var(--text-dim); font-size: 12px; }
+
+  .disclaimer {
+    text-align: center;
+    font-size: 12px;
+    color: var(--text-dim);
+    opacity: 0.6;
+    margin-top: 40px;
+    padding: 0 20px;
+    line-height: 1.6;
+  }
+
+  .reset-btn {
+    display: block;
+    margin: 24px auto 0;
+    padding: 12px 32px;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    color: var(--text);
+    font-size: 14px;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+
+  .reset-btn:hover { background: var(--accent); border-color: var(--accent); }
+
+  .warning-banner {
+    display: none;
+    padding: 12px 16px;
+    background: rgba(255, 107, 107, 0.1);
+    border: 1px solid rgba(255, 107, 107, 0.2);
+    border-radius: 10px;
+    color: var(--red);
+    font-size: 13px;
+    margin-bottom: 16px;
+  }
+
+  .warning-banner.active { display: block; }
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="header">
+    <div class="logo">VERA</div>
+    <h1>AI Content Detector</h1>
+    <p>Drop any image or video. Get an instant authenticity analysis.</p>
+    <div class="privacy-badge">
+      &#128274; 100% local - nothing leaves your machine
+    </div>
+  </div>
+
+  <div class="dropzone" id="dropzone">
+    <div class="dropzone-icon">&#128194;</div>
+    <h3>Drop your file here</h3>
+    <p>or click to browse</p>
+    <div class="supported">JPG - PNG - WEBP - GIF - MP4 - AVI - MOV - MKV</div>
+    <input type="file" id="fileInput" accept="image/*,video/*,.mp4,.avi,.mov,.mkv,.webm">
+  </div>
+
+  <div class="loading" id="loading">
+    <div class="spinner"></div>
+    <p>Analyzing your file...</p>
+    <div class="scan-text" id="scanText"></div>
+  </div>
+
+  <div class="results" id="results">
+    <div class="warning-banner" id="warningBanner"></div>
+    <div class="file-info" id="fileInfo"></div>
+    <div class="verdict-card" id="verdictCard">
+      <div class="verdict-label" id="verdictLabel"></div>
+      <div class="verdict-confidence" id="verdictConfidence"></div>
+      <div class="score-bar-container">
+        <div class="score-bar-labels">
+          <span>Authentic</span>
+          <span>AI-Generated</span>
+        </div>
+        <div class="score-bar">
+          <div class="score-bar-fill" id="scoreBarFill"></div>
+        </div>
+        <div class="score-value" id="scoreValue"></div>
+      </div>
+    </div>
+    <div class="details-grid" id="detailsGrid"></div>
+    <div class="security-section" id="securitySection">
+      <div class="security-header" id="secToggle">
+        <span id="securityStatus"></span>
+        <span style="font-size:12px">&#9660;</span>
+      </div>
+      <div class="security-body" id="securityBody"></div>
+    </div>
+    <button class="reset-btn" id="resetBtn">Analyze another file</button>
+  </div>
+
+  <div class="disclaimer">
+    VERA uses heuristic analysis (error levels, noise patterns, frequency spectra, metadata).
+    No detection method is 100% accurate - treat results as indicators, not proof.
+    All processing happens locally on your machine.
+  </div>
+</div>
+
+<script>
+var dropzone = document.getElementById('dropzone');
+var fileInput = document.getElementById('fileInput');
+var loading = document.getElementById('loading');
+var results = document.getElementById('results');
+var scanText = document.getElementById('scanText');
+
+document.getElementById('secToggle').addEventListener('click', function() {
+  document.getElementById('securityBody').classList.toggle('open');
+});
+
+document.getElementById('resetBtn').addEventListener('click', function() {
+  dropzone.style.display = '';
+  results.classList.remove('active');
+  loading.classList.remove('active');
+  fileInput.value = '';
+  document.getElementById('scoreBarFill').style.width = '0%';
+});
+
+['dragenter', 'dragover'].forEach(function(evt) {
+  dropzone.addEventListener(evt, function(e) { e.preventDefault(); dropzone.classList.add('dragover'); });
+});
+['dragleave', 'drop'].forEach(function(evt) {
+  dropzone.addEventListener(evt, function(e) { e.preventDefault(); dropzone.classList.remove('dragover'); });
+});
+
+dropzone.addEventListener('drop', function(e) {
+  var files = e.dataTransfer.files;
+  if (files.length) uploadFile(files[0]);
+});
+
+fileInput.addEventListener('change', function(e) {
+  if (e.target.files.length) uploadFile(e.target.files[0]);
+});
+
+var scanMessages = [
+  'Checking file integrity...',
+  'Validating file headers...',
+  'Running error level analysis...',
+  'Analyzing noise patterns...',
+  'Computing frequency spectrum...',
+  'Checking metadata signatures...',
+  'Analyzing texture patterns...',
+  'Evaluating color distribution...',
+  'Computing final verdict...'
+];
+
+function animateScan() {
+  var i = 0;
+  return setInterval(function() {
+    scanText.textContent = scanMessages[i % scanMessages.length];
+    i++;
+  }, 800);
+}
+
+function uploadFile(file) {
+  dropzone.style.display = 'none';
+  loading.classList.add('active');
+  results.classList.remove('active');
+
+  var interval = animateScan();
+  var form = new FormData();
+  form.append('file', file);
+
+  fetch('/analyze', { method: 'POST', body: form })
+    .then(function(resp) { return resp.json(); })
+    .then(function(data) {
+      clearInterval(interval);
+      loading.classList.remove('active');
+      if (data.error) {
+        alert('Error: ' + data.error);
+        resetApp();
+        return;
+      }
+      renderResults(data, file);
+    })
+    .catch(function(err) {
+      clearInterval(interval);
+      loading.classList.remove('active');
+      alert('Analysis failed: ' + err.message);
+      resetApp();
+    });
+}
+
+function resetApp() {
+  dropzone.style.display = '';
+  results.classList.remove('active');
+  loading.classList.remove('active');
+  fileInput.value = '';
+  document.getElementById('scoreBarFill').style.width = '0%';
+}
+
+function renderResults(data, file) {
+  results.classList.add('active');
+
+  var wb = document.getElementById('warningBanner');
+  if (data.security.warnings && data.security.warnings.length > 0) {
+    wb.innerHTML = '&#9888; ' + data.security.warnings.join('<br>&#9888; ');
+    wb.classList.add('active');
+  } else {
+    wb.classList.remove('active');
+  }
+
+  var icon = data.file_type === 'video' ? '&#127916;' : '&#128247;';
+  var size = formatSize(data.security.file_size || file.size);
+  var meta = size;
+  if (data.image_info) meta += ' | ' + data.image_info.width + 'x' + data.image_info.height;
+  if (data.video_info) meta += ' | ' + Math.round(data.video_info.duration_s) + 's | ' + data.video_info.width + 'x' + data.video_info.height;
+
+  document.getElementById('fileInfo').innerHTML =
+    '<span class="icon">' + icon + '</span><span class="name">' + data.filename + '</span><span class="meta">' + meta + '</span>';
+
+  var analysis = data.analysis;
+  var verdict = analysis.verdict;
+  var score = analysis.final_score;
+  var card = document.getElementById('verdictCard');
+  card.className = 'verdict-card ' + verdict.level;
+  document.getElementById('verdictLabel').textContent = verdict.label;
+  document.getElementById('verdictConfidence').textContent = 'Confidence: ' + verdict.confidence;
+
+  var fill = document.getElementById('scoreBarFill');
+  fill.className = 'score-bar-fill ' + verdict.level;
+  setTimeout(function() { fill.style.width = Math.max(score * 100, 2) + '%'; }, 100);
+  document.getElementById('scoreValue').textContent = score >= 0 ? (score * 100).toFixed(1) + '% AI likelihood' : 'N/A';
+
+  var grid = document.getElementById('detailsGrid');
+  grid.innerHTML = '';
+  var details = analysis.details || analysis;
+
+  if (details.metadata) {
+    var m = details.metadata;
+    var metaVal = 'Clean';
+    var signal = 'green';
+    if (m.ai_tool_detected) { metaVal = m.ai_tool_detected; signal = 'red'; }
+    else if (!m.has_exif) { metaVal = 'No EXIF data'; signal = 'yellow'; }
+    else if (m.camera_info) { metaVal = m.camera_info.substring(0, 30).trim(); }
+    var sub = [];
+    if (m.gps) sub.push('GPS present');
+    if (m.creation_date) sub.push('Date: ' + m.creation_date);
+    grid.innerHTML += detailCard('Metadata', metaVal, signal, sub.join(' | '));
+  }
+
+  if (details.ela) {
+    var e = details.ela;
+    var s1 = e.score > 0.5 ? 'red' : e.score > 0.3 ? 'yellow' : 'green';
+    grid.innerHTML += detailCard('Error Levels', 'Std ' + e.std_error.toFixed(2), s1, 'Mean: ' + e.mean_error.toFixed(2) + ' | Max: ' + e.max_error.toFixed(1));
+  }
+
+  if (details.noise) {
+    var n = details.noise;
+    var s2 = n.score > 0.5 ? 'red' : n.score > 0.3 ? 'yellow' : 'green';
+    grid.innerHTML += detailCard('Noise Pattern', 'Level: ' + n.noise_level.toFixed(2), s2, 'Uniformity: ' + n.noise_uniformity.toFixed(3));
+  }
+
+  if (details.frequency) {
+    var fr = details.frequency;
+    var s3 = fr.score > 0.5 ? 'red' : fr.score > 0.3 ? 'yellow' : 'green';
+    grid.innerHTML += detailCard('Frequency', 'HF: ' + (fr.high_freq_ratio * 100).toFixed(1) + '%', s3, 'Energy ratio: ' + fr.spectral_energy_ratio.toFixed(2));
+  }
+
+  if (details.texture) {
+    var t = details.texture;
+    var s4 = t.score > 0.5 ? 'red' : t.score > 0.3 ? 'yellow' : 'green';
+    grid.innerHTML += detailCard('Texture', 'Edges: ' + (t.edge_density * 100).toFixed(1) + '%', s4, 'Gradient var: ' + t.gradient_uniformity.toFixed(1));
+  }
+
+  if (details.color) {
+    var c = details.color;
+    var s5 = c.score > 0.5 ? 'red' : c.score > 0.3 ? 'yellow' : 'green';
+    grid.innerHTML += detailCard('Color', (c.unique_colors_ratio * 100).toFixed(1) + '% unique', s5, 'Smoothness: ' + c.histogram_smoothness.toFixed(1));
+  }
+
+  if (analysis.frame_scores) {
+    var fs = analysis.frame_scores;
+    var fLabel = analysis.frame_count_analyzed + ' frames analyzed';
+    var fScores = fs.map(function(s, i) { return 'F' + (i+1) + ': ' + (s*100).toFixed(0) + '%'; }).join(' | ');
+    grid.innerHTML += detailCard('Video Frames', fLabel, 'yellow', fScores);
+  }
+
+  var sec = data.security;
+  var secStatus = document.getElementById('securityStatus');
+  var secBody = document.getElementById('securityBody');
+  if (sec.safe && (!sec.warnings || sec.warnings.length === 0)) {
+    secStatus.innerHTML = '<span class="security-ok">&#10003; File passed security checks</span>';
+  } else {
+    secStatus.innerHTML = '<span class="security-warn">&#9888; Security notes available</span>';
+  }
+  var secHtml = '<div>SHA-256: ' + (sec.file_hash || 'N/A') + '</div>';
+  secHtml += '<div>Size: ' + formatSize(sec.file_size) + '</div>';
+  if (sec.warnings && sec.warnings.length > 0) {
+    sec.warnings.forEach(function(w) { secHtml += '<div class="security-warn">&#9888; ' + w + '</div>'; });
+  }
+  secBody.innerHTML = secHtml;
+}
+
+function detailCard(title, value, signal, sub) {
+  return '<div class="detail-card"><h4>' + title + '</h4><div class="value"><span class="signal-indicator ' + signal + '"></span>' + value + '</div>' + (sub ? '<div class="sub">' + sub + '</div>' : '') + '</div>';
+}
+
+function formatSize(bytes) {
+  if (bytes < 1024) return bytes + ' B';
+  if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' KB';
+  return (bytes / 1048576).toFixed(1) + ' MB';
+}
+</script>
+</body>
+</html>
